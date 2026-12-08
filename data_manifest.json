@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "totalQuestions": 6855,
-  "updatedAt": "2026-12-08T18:01:00.983Z",
+  "totalQuestions": 7406,
+  "updatedAt": "2026-12-08T18:36:47.596Z",
   "parts": [
     "data_part1.json",
     "data_part2.json",
@@ -10,6 +10,7 @@
     "data_part5.json",
     "data_part6.json",
     "data_part7.json",
-    "data_part8.json"
+    "data_part8.json",
+    "data_part9.json"
   ]
 }
