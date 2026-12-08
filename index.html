@@ -804,23 +804,47 @@
             
             try {
                 // Ép xóa bộ nhớ đệm (Cache) để luôn lấy bản mới nhất từ GitHub
-                let response = await fetch('data.json?t=' + new Date().getTime());
-                
-                if(!response.ok) {
-                    throw new Error(`Mã lỗi ${response.status}: Không tìm thấy file data.json! Có thể giáo viên chưa bấm "Đồng bộ lên GitHub" ở App quản lý.`);
-                }
-                
-                let rawData = await response.json();
-                
-                // Chuẩn hóa JSON: Xử lý mượt mà mọi cấu trúc xuất ra từ máy giáo viên
+                // Hỗ trợ tự động gộp nhiều file nhỏ (< 20 MB) qua data_manifest.json (fallback về data.json nếu chưa tách)
+                const cacheBust = '?t=' + new Date().getTime();
                 let dataArray = [];
-                if (Array.isArray(rawData)) {
-                    dataArray = rawData;
-                } else if (typeof rawData === 'object') {
-                    for (let key in rawData) {
-                        if (Array.isArray(rawData[key])) dataArray = dataArray.concat(rawData[key]);
+                let loadedFromManifest = false;
+
+                try {
+                    const manRes = await fetch('data_manifest.json' + cacheBust);
+                    if (manRes.ok) {
+                        const manifest = await manRes.json();
+                        if (manifest && Array.isArray(manifest.parts) && manifest.parts.length > 0) {
+                            const partResults = await Promise.all(
+                                manifest.parts.map(async (partFile) => {
+                                    const pr = await fetch(partFile + cacheBust);
+                                    if (!pr.ok) throw new Error(`Không tải được ${partFile} (HTTP ${pr.status})`);
+                                    return pr.json();
+                                })
+                            );
+                            partResults.forEach(arr => {
+                                if (Array.isArray(arr)) dataArray = dataArray.concat(arr);
+                            });
+                            loadedFromManifest = true;
+                        }
                     }
-                    if (dataArray.length === 0 && rawData.content) dataArray.push(rawData);
+                } catch (manErr) {
+                    console.warn('Chuyển sang tải data.json đơn:', manErr);
+                }
+
+                if (!loadedFromManifest) {
+                    let response = await fetch('data.json' + cacheBust);
+                    if (!response.ok) {
+                        throw new Error(`Mã lỗi ${response.status}: Không tìm thấy data_manifest.json hoặc data.json! Có thể giáo viên chưa tải dữ liệu lên GitHub.`);
+                    }
+                    let rawData = await response.json();
+                    if (Array.isArray(rawData)) {
+                        dataArray = rawData;
+                    } else if (typeof rawData === 'object') {
+                        for (let key in rawData) {
+                            if (Array.isArray(rawData[key])) dataArray = dataArray.concat(rawData[key]);
+                        }
+                        if (dataArray.length === 0 && rawData.content) dataArray.push(rawData);
+                    }
                 }
 
                 if (dataArray.length === 0) {
