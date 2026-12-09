@@ -27,6 +27,14 @@
         body { font-family: 'Times New Roman', Times, serif !important; font-size: 13pt; background-color: #F7F6F2; color: #1B3B48; }
         .inline-img { display: inline-block; vertical-align: middle; max-width: 100%; height: auto; margin: 0 4px; object-fit: contain; }
         .standalone-img { display: block; max-width: 90%; height: auto; border-radius: 8px; margin: 15px auto; border: 1px solid #E2DFD7; box-shadow: 0 4px 6px -1px rgba(27, 59, 72, 0.08); }
+        .chemtype-img { display: inline-block !important; vertical-align: middle !important; max-width: 100%; height: auto; margin: 0 2px; object-fit: contain; }
+        .q-diagram-wrap { display: block; text-align: center; margin: 12px 0; }
+        .q-diagram-img { display: block; margin: 0 auto; max-width: min(100%, 460px); max-height: 310px; height: auto; object-fit: contain; border-radius: 8px; border: 1px solid #E2DFD7; }
+        .guide-box { margin-top: 16px; border-radius: 14px; border: 1.5px solid #5C7667; background: #FFFFFF; overflow: hidden; box-shadow: 0 2px 6px rgba(27, 59, 72, 0.06); }
+        .guide-header { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; background: #EFECE6; color: #1B3B48; font-weight: 800; font-size: 13pt; cursor: pointer; border: none; text-align: left; transition: background 0.15s; }
+        .guide-header:hover { background: #E2DFD7; }
+        .guide-body { padding: 14px 18px; color: #1B3B48; font-size: 13pt; line-height: 1.65; background: #FFFFFF; border-top: 1px solid #E2DFD7; }
+        .guide-body b, .guide-body strong { color: #1B3B48; }
         
         /* Custom scrollbar đồng bộ bảng màu App.tsx */
         .custom-scroll::-webkit-scrollbar { width: 6px; }
@@ -59,6 +67,8 @@
             #review-container { display: block !important; border: none !important; box-shadow: none !important; padding: 0 !important; }
             .shadow-xl, .shadow-lg, .shadow-md, .shadow-sm { box-shadow: none !important; }
             .print-break-avoid { page-break-inside: avoid; break-inside: avoid; }
+            .guide-body { display: block !important; }
+            .guide-chevron { display: none !important; }
         }
     </style>
 </head>
@@ -517,7 +527,7 @@
                     <div id="res-weak-chapters"></div>
                     
                     <div class="flex flex-col sm:flex-row justify-center items-center gap-4 flex-wrap">
-                        <button onclick="reviewAnswers()" class="w-full sm:w-auto px-8 py-3.5 bg-[#EFECE6] text-[#1B3B48] border border-[#DFDBD0] font-black rounded-xl hover:bg-[#E2DFD7] transition shadow-sm"><i class="fas fa-search mr-2"></i>Xem Chi Tiết Đáp Án</button>
+                        <button onclick="reviewAnswers()" class="w-full sm:w-auto px-8 py-3.5 bg-[#EFECE6] text-[#1B3B48] border border-[#DFDBD0] font-black rounded-xl hover:bg-[#E2DFD7] transition shadow-sm"><i class="fas fa-book-open mr-2"></i>Xem Đáp Án &amp; Hướng Dẫn Chấm</button>
                         <button onclick="printResult()" class="w-full sm:w-auto px-8 py-3.5 bg-[#2C4A3E] text-white font-black rounded-xl hover:bg-[#1B3B48] transition shadow-sm"><i class="fas fa-print mr-2"></i>In Kết Quả (PDF)</button>
                         <button onclick="goToSetup()" class="w-full sm:w-auto px-8 py-3.5 bg-[#1B3B48] text-[#E9C46A] font-black rounded-xl hover:bg-[#2C4A3E] transition shadow-md"><i class="fas fa-redo-alt mr-2"></i>Luyện Tập Tiếp</button>
                     </div>
@@ -803,48 +813,46 @@
             loadingMsg.classList.remove('hidden');
             
             try {
-                // Ép xóa bộ nhớ đệm (Cache) để luôn lấy bản mới nhất từ GitHub
-                // Hỗ trợ tự động gộp nhiều file nhỏ (< 20 MB) qua data_manifest.json (fallback về data.json nếu chưa tách)
-                const cacheBust = '?t=' + new Date().getTime();
-                let dataArray = [];
-                let loadedFromManifest = false;
-
+                // Ép xóa bộ nhớ đệm (Cache) để luôn lấy bản mới nhất từ GitHub (hỗ trợ cả data_manifest.json chia nhỏ lẫn data.json đơn lẻ)
+                const cacheBust = new Date().getTime();
+                let rawData = null;
                 try {
-                    const manRes = await fetch('data_manifest.json' + cacheBust);
+                    const manRes = await fetch('data_manifest.json?t=' + cacheBust);
                     if (manRes.ok) {
                         const manifest = await manRes.json();
                         if (manifest && Array.isArray(manifest.parts) && manifest.parts.length > 0) {
+                            loadingMsg.innerHTML = `<i class="fas fa-spinner fa-spin mr-2 text-[#2C4A3E]"></i>Đang tải ngân hàng (${manifest.parts.length} phần)...`;
                             const partResults = await Promise.all(
                                 manifest.parts.map(async (partFile) => {
-                                    const pr = await fetch(partFile + cacheBust);
+                                    const pr = await fetch(partFile + '?t=' + cacheBust);
                                     if (!pr.ok) throw new Error(`Không tải được ${partFile} (HTTP ${pr.status})`);
                                     return pr.json();
                                 })
                             );
-                            partResults.forEach(arr => {
-                                if (Array.isArray(arr)) dataArray = dataArray.concat(arr);
-                            });
-                            loadedFromManifest = true;
+                            rawData = partResults.flat();
                         }
                     }
                 } catch (manErr) {
-                    console.warn('Chuyển sang tải data.json đơn:', manErr);
+                    console.warn("Bỏ qua data_manifest.json, chuyển sang tải data.json:", manErr);
                 }
 
-                if (!loadedFromManifest) {
-                    let response = await fetch('data.json' + cacheBust);
-                    if (!response.ok) {
-                        throw new Error(`Mã lỗi ${response.status}: Không tìm thấy data_manifest.json hoặc data.json! Có thể giáo viên chưa tải dữ liệu lên GitHub.`);
+                if (!rawData) {
+                    let response = await fetch('data.json?t=' + cacheBust);
+                    if(!response.ok) {
+                        throw new Error(`Mã lỗi ${response.status}: Không tìm thấy file data_manifest.json hoặc data.json! Có thể giáo viên chưa bấm "Đồng bộ lên GitHub" ở App quản lý.`);
                     }
-                    let rawData = await response.json();
-                    if (Array.isArray(rawData)) {
-                        dataArray = rawData;
-                    } else if (typeof rawData === 'object') {
-                        for (let key in rawData) {
-                            if (Array.isArray(rawData[key])) dataArray = dataArray.concat(rawData[key]);
-                        }
-                        if (dataArray.length === 0 && rawData.content) dataArray.push(rawData);
+                    rawData = await response.json();
+                }
+                
+                // Chuẩn hóa JSON: Xử lý mượt mà mọi cấu trúc xuất ra từ máy giáo viên
+                let dataArray = [];
+                if (Array.isArray(rawData)) {
+                    dataArray = rawData;
+                } else if (typeof rawData === 'object') {
+                    for (let key in rawData) {
+                        if (Array.isArray(rawData[key])) dataArray = dataArray.concat(rawData[key]);
                     }
+                    if (dataArray.length === 0 && rawData.content) dataArray.push(rawData);
                 }
 
                 if (dataArray.length === 0) {
@@ -1151,6 +1159,7 @@
             window.currentQuiz = finalPool.map(q => JSON.parse(JSON.stringify(q))); 
             window.currentQuiz.forEach(q => {
                 if(q.type === 'trac_nghiem') {
+                    q._origCorrectAnswer = q.correctAnswer;
                     let indices = shuffleArray([0, 1, 2, 3]); let newAns = []; let newCorrect = 0;
                     indices.forEach((oldIdx, newIdx) => { newAns.push(q.answers[oldIdx]); if(oldIdx === q.correctAnswer) newCorrect = newIdx; });
                     q.answers = newAns; q.correctAnswer = newCorrect;
@@ -1548,8 +1557,95 @@
             });
         };
 
+        function formatScoringGuideForReview(q) {
+            let raw = (q.scoringGuide || q.solution || q.explanation || '').trim();
+            if (raw && q.type === 'trac_nghiem' && q._origCorrectAnswer !== undefined && q._origCorrectAnswer !== q.correctAnswer) {
+                const letters = ['A', 'B', 'C', 'D'];
+                const oldL = letters[q._origCorrectAnswer];
+                const newL = letters[q.correctAnswer];
+                if (oldL && newL) {
+                    // Đồng bộ chữ cái đáp án đầu dòng trong hướng dẫn chấm theo thứ tự sau khi đảo phương án
+                    raw = raw
+                        .replace(new RegExp(`(<b>\\s*Đáp án đúng\\s*:\\s*)${oldL}(\\.?\\s*<\\/b>)`, 'i'), `$1${newL}$2`)
+                        .replace(new RegExp(`(Đáp án đúng\\s*:\\s*)${oldL}(\\b|\\.)`, 'i'), `$1${newL}$2`)
+                        .replace(new RegExp(`(Chọn đáp án\\s+)${oldL}(\\b|:|\\.)`, 'i'), `$1${newL}$2`)
+                        .replace(new RegExp(`(^|<br\\s*\\/?>|\\s)(Chọn\\s+)${oldL}(\\b|\\s*\\(|:|\\.)`, 'i'), `$1$2${newL}$3`);
+                }
+            }
+            if (!raw) {
+                if (q.type === 'trac_nghiem') {
+                    const correctLetter = ['A', 'B', 'C', 'D'][q.correctAnswer] || '';
+                    const ansText = (q.answers && q.answers[q.correctAnswer]) ? q.answers[q.correctAnswer] : '';
+                    raw = `<b>Đáp án đúng: ${correctLetter}.</b> ${ansText}`;
+                } else if (q.type === 'dung_sai' && Array.isArray(q.answers)) {
+                    const lbl = ['a', 'b', 'c', 'd'];
+                    raw = '<b>Đáp án chuẩn:</b> ' + q.answers.map((a, i) => `${lbl[i]}) ${a.correct ? 'Đúng' : 'Sai'}`).join('; ') + '.';
+                } else if (q.type === 'tra_loi_ngan') {
+                    raw = `<b>Đáp án chuẩn:</b> ${q.correctAnswer || ''}`;
+                }
+                if (q.yccd) {
+                    raw += `<br><b>Căn cứ YCCĐ${q.yccdId ? ' [' + q.yccdId + ']' : ''}:</b> ${q.yccd}`;
+                }
+            } else if (q.yccd && !raw.includes('YCCĐ') && !raw.includes(q.yccd.slice(0, 24))) {
+                raw += `<br><span class="text-xs text-[#5C7667] font-semibold"><b>Căn cứ YCCĐ${q.yccdId ? ' [' + q.yccdId + ']' : ''}:</b> ${q.yccd}</span>`;
+            }
+            return raw;
+        }
+
+        window.toggleSingleGuide = function(idx) {
+            const body = document.getElementById(`guide-body-${idx}`);
+            const chev = document.getElementById(`guide-chev-${idx}`);
+            if (!body) return;
+            const isHidden = body.classList.toggle('hidden');
+            if (chev) chev.style.transform = isHidden ? 'rotate(-90deg)' : 'rotate(0deg)';
+        };
+
+        window.toggleAllGuides = function() {
+            const bodies = Array.from(document.querySelectorAll('.guide-body'));
+            if (!bodies.length) return;
+            const anyVisible = bodies.some(b => !b.classList.contains('hidden'));
+            bodies.forEach(b => {
+                const idx = b.id.replace('guide-body-', '');
+                const chev = document.getElementById(`guide-chev-${idx}`);
+                if (anyVisible) {
+                    b.classList.add('hidden');
+                    if (chev) chev.style.transform = 'rotate(-90deg)';
+                } else {
+                    b.classList.remove('hidden');
+                    if (chev) chev.style.transform = 'rotate(0deg)';
+                }
+            });
+            const btn = document.getElementById('btn-toggle-all-guides');
+            if (btn) {
+                btn.innerHTML = anyVisible
+                    ? '<i class="fas fa-eye mr-1.5"></i>Hiện tất cả HDC'
+                    : '<i class="fas fa-eye-slash mr-1.5"></i>Thu gọn tất cả HDC';
+            }
+        };
+
+        window.filterReviewCards = function(mode) {
+            const cards = document.querySelectorAll('.review-q-card');
+            cards.forEach(card => {
+                const isCorrect = card.getAttribute('data-correct') === '1';
+                if (mode === 'wrong' && isCorrect) card.classList.add('hidden');
+                else card.classList.remove('hidden');
+            });
+            const bAll = document.getElementById('btn-rev-all');
+            const bWrong = document.getElementById('btn-rev-wrong');
+            if (bAll && bWrong) {
+                if (mode === 'wrong') {
+                    bWrong.className = 'px-3.5 py-1.5 rounded-lg text-xs font-black bg-[#9C6644] text-white transition shadow-sm';
+                    bAll.className = 'px-3.5 py-1.5 rounded-lg text-xs font-black bg-[#EFECE6] text-[#1B3B48] hover:bg-[#E2DFD7] transition';
+                } else {
+                    bAll.className = 'px-3.5 py-1.5 rounded-lg text-xs font-black bg-[#1B3B48] text-[#E9C46A] transition shadow-sm';
+                    bWrong.className = 'px-3.5 py-1.5 rounded-lg text-xs font-black bg-[#EFECE6] text-[#9C6644] hover:bg-[#F4EFE6] transition';
+                }
+            }
+        };
+
         function buildReviewContent() {
             const container = document.getElementById('review-container');
+            const wrongCount = window.currentQuiz.filter(q => !q.studentCorrect).length;
             
             let printHeader = `
             <div class="hidden print:block text-center mb-8 border-b-2 border-[#1B3B48] pb-4">
@@ -1560,7 +1656,25 @@
             </div>
             `;
 
-            container.innerHTML = printHeader + '<h3 class="text-3xl font-black text-[#1B3B48] border-b-2 border-[#EFECE6] pb-4 mb-6 flex items-center print:hidden"><i class="fas fa-microscope text-[#5C7667] mr-3"></i>Phân Tích Chi Tiết Bài Làm</h3>';
+            const reviewHeader = `
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-[#EFECE6] pb-4 mb-6 print:hidden">
+                <h3 class="text-2xl md:text-3xl font-black text-[#1B3B48] flex items-center">
+                    <i class="fas fa-microscope text-[#5C7667] mr-3"></i>Phân Tích Chi Tiết &amp; Hướng Dẫn Chấm
+                </h3>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="btn-rev-all" type="button" onclick="filterReviewCards('all')" class="px-3.5 py-1.5 rounded-lg text-xs font-black bg-[#1B3B48] text-[#E9C46A] transition shadow-sm">
+                        Tất cả (${window.currentQuiz.length})
+                    </button>
+                    <button id="btn-rev-wrong" type="button" onclick="filterReviewCards('wrong')" class="px-3.5 py-1.5 rounded-lg text-xs font-black bg-[#EFECE6] text-[#9C6644] hover:bg-[#F4EFE6] transition">
+                        Chỉ câu sai (${wrongCount})
+                    </button>
+                    <button id="btn-toggle-all-guides" type="button" onclick="toggleAllGuides()" class="px-3.5 py-1.5 rounded-lg text-xs font-black bg-[#2C4A3E] text-[#E9C46A] hover:bg-[#1B3B48] transition shadow-sm">
+                        <i class="fas fa-eye-slash mr-1.5"></i>Thu gọn tất cả HDC
+                    </button>
+                </div>
+            </div>`;
+
+            container.innerHTML = printHeader + reviewHeader;
             
             window.currentQuiz.forEach((q, idx) => {
                 let isFullCorrect = q.studentCorrect;
@@ -1569,8 +1683,14 @@
                     ? '<div class="bg-[#2C4A3E] text-[#E9C46A] px-3 py-1 rounded-lg text-sm font-black flex items-center"><i class="fas fa-check mr-1.5"></i> ĐÚNG</div>'
                     : '<div class="bg-[#9C6644] text-white px-3 py-1 rounded-lg text-sm font-black flex items-center"><i class="fas fa-times mr-1.5"></i> SAI</div>';
 
-                let html = `<div class="p-6 md:p-8 rounded-2xl border-2 shadow-sm ${bgBorder} print-break-avoid mb-6">`;
-                html += `<div class="font-black text-lg mb-4 flex items-center justify-between"><span class="bg-[#1B3B48] text-[#E9C46A] px-4 py-1.5 rounded-xl shadow-sm">Câu ${idx+1} (Khối ${q.grade || '12'})</span> ${iconTop}</div>`;
+                let html = `<div class="review-q-card p-6 md:p-8 rounded-2xl border-2 shadow-sm ${bgBorder} print-break-avoid mb-6" data-correct="${isFullCorrect ? '1' : '0'}">`;
+                html += `<div class="font-black text-lg mb-4 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="bg-[#1B3B48] text-[#E9C46A] px-4 py-1.5 rounded-xl shadow-sm">Câu ${idx+1} (Khối ${q.grade || '12'})</span>
+                                ${q.code ? `<span class="text-xs font-bold text-[#5C7667] bg-white px-2.5 py-1 rounded-lg border border-[#DFDBD0]">${q.code}</span>` : ''}
+                            </div>
+                            ${iconTop}
+                         </div>`;
                 html += `<div class="font-normal text-[#1B3B48] text-justify mb-3 text-[14pt] leading-relaxed">${q.content || ''}</div>`;
                 let images = q.standaloneImages || (q.standaloneImage ? [q.standaloneImage] : []); html += buildImageHtml(images, q.standaloneLayout);
                 if(q.subContent) html += `<div class="font-normal text-[#1B3B48] text-justify mb-5 text-[14pt] leading-relaxed">${q.subContent}</div>`;
@@ -1625,6 +1745,21 @@
                     }
                     html += `</div>`;
                 }
+
+                // HỘP HƯỚNG DẪN CHẤM & GIẢI THÍCH CHI TIẾT CHO HỌC SINH
+                const guideHtml = formatScoringGuideForReview(q);
+                html += `
+                <div class="guide-box">
+                    <button type="button" class="guide-header" onclick="toggleSingleGuide(${idx})">
+                        <span class="flex items-center gap-2">
+                            <i class="fas fa-book-open text-[#2C4A3E]"></i>
+                            <span>Hướng dẫn chấm &amp; Giải thích chi tiết</span>
+                        </span>
+                        <i id="guide-chev-${idx}" class="fas fa-chevron-down guide-chevron text-[#5C7667] transition-transform duration-200"></i>
+                    </button>
+                    <div id="guide-body-${idx}" class="guide-body text-justify">${guideHtml}</div>
+                </div>`;
+
                 html += `</div>`; container.innerHTML += html;
             });
             window.triggerMathJax();
